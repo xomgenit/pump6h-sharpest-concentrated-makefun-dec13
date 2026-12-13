@@ -52,6 +52,8 @@ export interface Params {
   addSol: number;
   stakeSol: number;
   addStep: number;
+  addCooldownSlots: number;
+  addIfUp: number;
   minBuySol: number;
   buySlipBps: number;
   stopLoss: number;
@@ -74,31 +76,33 @@ export interface Params {
 }
 
 export const PARAMS: Params = {
-  longWin: 600,
-  flowWin: 300,
-  recentWin: 60,
-  minGrowth: 2.2,
-  minNetFlow: 2.5,
-  minBuys: 10,
-  minBuyers: 8,
-  minPriceUpLong: 0.35,
-  dipLow: 0.68,
-  dipHigh: 0.90,
+  longWin: 200,
+  flowWin: 100,
+  recentWin: 30,
+  minGrowth: 1.5,
+  minNetFlow: 0.8,
+  minBuys: 6,
+  minBuyers: 5,
+  minPriceUpLong: 0.2,
+  dipLow: 0.7,
+  dipHigh: 0.9,
   maxBuyerShare: 0.45,
-  minRecentNet: -0.4,
-  minRqSol: 4,
-  maxRqSol: 60,
-  initialSol: 0.20,
-  addSol: 0.35,
-  stakeSol: 2.2,
+  minRecentNet: 0.2,
+  minRqSol: 2,
+  maxRqSol: 50,
+  initialSol: 0.15,
+  addSol: 0.3,
+  stakeSol: 2.0,
   addStep: 0.10,
+  addCooldownSlots: 100,
+  addIfUp: 0.10,
   minBuySol: 0.04,
   buySlipBps: 2500,
   stopLoss: 0.30,
-  trailArm: 0.70,
-  trailDrop: 0.40,
+  trailArm: 0.4,
+  trailDrop: 0.3,
   fadeWin: 120,
-  fadeNetSol: 1.5,
+  fadeNetSol: 1.0,
   staleSlots: 1800,
   maxHoldSlots: 4500,
   holdIfUp: 0.5,
@@ -110,7 +114,7 @@ export const PARAMS: Params = {
   probeSol: 0.02,
   targetCoins: 23,
   paceSecs: 12600,
-  noNewMainAfterSecs: 18000,
+  noNewMainAfterSecs: 90000,
 };
 
 const LAMPORTS = 1e9;
@@ -138,6 +142,7 @@ interface Held {
   peakValue: number;
   lastValue: number;
   lastAddPrice: number;
+  lastAddSlot: number;
   filled: boolean;
   exiting: boolean;
 }
@@ -381,12 +386,14 @@ export function createStrategy(p: Params = PARAMS): Bot {
         if (curve === undefined || curve.complete || pos === undefined) continue;
         const price = Number(curve.virtual_quote_reserves) / Number(curve.virtual_token_reserves);
         if (price < h.lastAddPrice * (1 + p.addStep)) continue;
-        if (h.lastValue < Number(pos.cost_lamports) / LAMPORTS * 0.92) continue;
+        if (now - h.lastAddSlot < p.addCooldownSlots) continue;
+        if (h.lastValue < Number(pos.cost_lamports) / LAMPORTS * (1 + p.addIfUp)) continue;
         if (flowNet(tapeOf(mint), now, p.recentWin) < -0.2) continue;
         const amount = sendBuy(mint, Math.min(p.addSol, p.stakeSol - h.invested), 'main');
         if (amount > 0) {
           h.invested += amount;
           h.lastAddPrice = price;
+          h.lastAddSlot = now;
         }
       }
 
@@ -415,6 +422,7 @@ export function createStrategy(p: Params = PARAMS): Bot {
             peakValue: 0,
             lastValue: 0,
             lastAddPrice: c.price,
+            lastAddSlot: now,
             filled: false,
             exiting: false,
           });
